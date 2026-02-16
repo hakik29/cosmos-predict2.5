@@ -24,6 +24,10 @@ from cosmos_predict2._src.predict2.action.models.action_conditioned_video2world_
     ActionVideo2WorldModelRectifiedFlow,
     Video2WorldModelRectifiedFlowConfig,
 )
+from cosmos_predict2._src.predict2.action.models.action_conditioned_multiview_rectified_flow_model import (
+    ActionConditionedMultiviewRectifiedFlow,
+    ActionConditionedMultiviewRectifiedFlowConfig,
+)
 
 # EDM model
 DDP_CONFIG = dict(
@@ -63,6 +67,20 @@ FSDP_RECTIFIED_FLOW_CONFIG = dict(
 )
 
 
+# Action-conditioned multiview rectified flow model
+FSDP_RECTIFIED_FLOW_MULTIVIEW_CONFIG = dict(
+    trainer=dict(
+        distributed_parallelism="fsdp",
+    ),
+    model=L(ActionConditionedMultiviewRectifiedFlow)(
+        config=ActionConditionedMultiviewRectifiedFlowConfig(
+            fsdp_shard_size=8,
+        ),
+        _recursive_=False,
+    ),
+)
+
+
 def register_model():
     cs = ConfigStore.instance()
     cs.store(group="model", package="_global_", name="action_conditioned_video2world_ddp", node=DDP_CONFIG)
@@ -72,4 +90,10 @@ def register_model():
         package="_global_",
         name="action_conditioned_video2world_fsdp_rectified_flow",
         node=FSDP_RECTIFIED_FLOW_CONFIG,
+    )
+    cs.store(
+        group="model",
+        package="_global_",
+        name="action_conditioned_multiview_fsdp_rectified_flow",
+        node=FSDP_RECTIFIED_FLOW_MULTIVIEW_CONFIG,
     )

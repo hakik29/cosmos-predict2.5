@@ -14,7 +14,9 @@
 # limitations under the License.
 
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
+
+import pydantic
 
 from cosmos_predict2.config import (
     DEFAULT_NEGATIVE_PROMPT,
@@ -41,7 +43,7 @@ class ActionConditionedSetupArguments(CommonSetupArguments):
 
     # Override defaults
     # pyrefly: ignore  # invalid-annotation
-    model: get_model_literal(ModelVariant.ROBOT_ACTION_COND) = DEFAULT_MODEL_KEY.name
+    model: get_model_literal([ModelVariant.ROBOT_ACTION_COND, ModelVariant.BASE]) = DEFAULT_MODEL_KEY.name
 
 
 class ActionConditionedInferenceArguments(CommonInferenceArguments):
@@ -49,9 +51,13 @@ class ActionConditionedInferenceArguments(CommonInferenceArguments):
 
     # Required parameters
     input_root: Path
-    """Input root directory."""
-    input_json_sub_folder: str
-    """Input JSON sub-folder path."""
+    """Input root directory. For bridge format, points to the bridge data root. For rlds format, points to the RLDS dataset root (containing meta/ directory)."""
+    input_json_sub_folder: str | None = None
+    """Input JSON sub-folder path. Required for bridge format, ignored for rlds format."""
+
+    # Data format selection
+    data_format: Literal["bridge", "rlds", "rlds_multiview"] = "bridge"
+    """Data format: 'bridge' for Bridge JSON format, 'rlds' for RLDS/LeRobot parquet format, 'rlds_multiview' for multi-camera RLDS format."""
 
     # Output parameters
     save_root: Path = Path("results/action2world")
@@ -64,21 +70,37 @@ class ActionConditionedInferenceArguments(CommonInferenceArguments):
     resolution: str = "none"
     """Resolution of the video (H,W). By default it will use model trained resolution. 9:16"""
 
-    # Dataset-specific parameters
+    # Dataset-specific parameters (Bridge format)
     camera_id: int = 0
-    """Camera ID to use from the dataset."""
+    """Camera ID to use from the dataset (Bridge format only)."""
     start: int = 0
-    """Start index for processing files."""
+    """Start index for processing files (Bridge format only)."""
     end: int = 100
-    """End index for processing files."""
+    """End index for processing files (Bridge format only)."""
     fps_downsample_ratio: int = 1
     """FPS downsample ratio."""
     gripper_scale: float = 1.0
-    """Gripper scale factor."""
+    """Gripper scale factor (Bridge format only)."""
     gripper_key: str = "continuous_gripper_state"
-    """Key for gripper state in JSON data."""
+    """Key for gripper state in JSON data (Bridge format only)."""
     state_key: str = "state"
-    """Key for robot state in JSON data."""
+    """Key for robot state in JSON data (Bridge format only)."""
+
+    # RLDS-specific parameters (only used when data_format="rlds" or "rlds_multiview")
+    rlds_camera_key: str = "observation.image.hand"
+    """RLDS camera key for single-view video (e.g., 'observation.image.hand')."""
+    rlds_camera_keys: list[str] | None = None
+    """List of camera keys for multiview inference (e.g., ['observation.image.hand', 'observation.image.head']). Required when data_format='rlds_multiview'."""
+    rlds_action_key: str = "action.relative"
+    """RLDS action key in parquet files (e.g., 'action.relative')."""
+    rlds_action_dim: int = 11
+    """Dimension of the RLDS action vector."""
+    rlds_action_scale: list[float] | None = None
+    """Per-dimension scaling factors for RLDS actions. If None, no scaling is applied."""
+    rlds_episode_start: int | None = None
+    """Starting episode index to process (inclusive). If None, start from the first episode."""
+    rlds_episode_end: int | None = None
+    """Ending episode index to process (exclusive). If None, process all episodes."""
 
     # Inference options
     reverse: bool = False
@@ -96,13 +118,25 @@ class ActionConditionedInferenceArguments(CommonInferenceArguments):
     negative_prompt: str = DEFAULT_NEGATIVE_PROMPT
     """Custom negative prompt for classifier-free guidance."""
 
-    # Action processing parameters
+    # Action processing parameters (Bridge format)
     action_scaler: float = 20.0
-    """Action scaling factor."""
+    """Action scaling factor (Bridge format only)."""
     use_quat: bool = False
-    """Whether to use quaternion representation for rotations."""
+    """Whether to use quaternion representation for rotations (Bridge format only)."""
     action_load_fn: str = "cosmos_predict2.action_conditioned.load_default_action_fn"
-    """A callable that constructs a function which loads action information for a given data sample."""
+    """A callable that constructs a function which loads action information for a given data sample (Bridge format only)."""
+
+    # Evaluation
+    evaluate: bool = False
+    """Evaluate generated videos against ground truth (compute PSNR, SSIM, Latent L2 per video, and FID/FVD across all videos)."""
+
+    @pydantic.model_validator(mode="after")
+    def validate_data_format_fields(self):
+        if self.data_format == "bridge" and self.input_json_sub_folder is None:
+            raise ValueError("input_json_sub_folder is required when data_format='bridge'")
+        if self.data_format == "rlds_multiview" and not self.rlds_camera_keys:
+            raise ValueError("rlds_camera_keys is required when data_format='rlds_multiview'")
+        return self
 
 
 ActionConditionedInferenceOverrides = get_overrides_cls(ActionConditionedInferenceArguments, exclude=["name"])

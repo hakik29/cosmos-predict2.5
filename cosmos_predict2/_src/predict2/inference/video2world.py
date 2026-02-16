@@ -53,8 +53,7 @@ input_root/
 
 import math
 import os
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import torch
 import torchvision
@@ -71,16 +70,6 @@ _IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"]
 _VIDEO_EXTENSIONS = [".mp4"]
 
 _DEFAULT_NEGATIVE_PROMPT = "The video captures a series of frames showing ugly scenes, static with no motion, motion blur, over-saturation, shaky footage, low resolution, grainy texture, pixelated images, poorly lit areas, underexposed and overexposed scenes, poor color balance, washed out colors, choppy sequences, jerky movements, low frame rate, artifacting, color banding, unnatural transitions, outdated special effects, fake elements, unconvincing visuals, poorly edited content, jump cuts, visual noise, and flickering. Overall, the video is of poor quality."
-
-
-@dataclass(slots=True)
-class CameraConditionInputs:
-    """Typed container for camera conditioning payloads."""
-
-    extrinsics: torch.Tensor | list | tuple
-    intrinsics: torch.Tensor | list | tuple
-    image_size: torch.Tensor | tuple[int, int] | list[int] | None = None
-    metadata: dict[str, Any] | None = None
 
 
 def resize_input(video: torch.Tensor, resolution: list[int]):
@@ -379,8 +368,11 @@ class Video2WorldInference:
         num_conditional_frames: int = 1,
         negative_prompt: str = _DEFAULT_NEGATIVE_PROMPT,
         use_neg_prompt: bool = True,
-        camera: CameraConditionInputs | None = None,
+        camera: torch.Tensor | None = None,
         action: torch.Tensor | None = None,
+        view_indices: torch.Tensor | None = None,
+        sample_n_views: int | None = None,
+        num_video_frames_per_view: int | None = None,
     ):
         """
         Prepares the input data batch for the diffusion model.
@@ -390,13 +382,16 @@ class Video2WorldInference:
         Optionally includes negative text embeddings.
 
         Args:
-            video (torch.Tensor): The input video tensor (B, C, T, H, W).
+            video (torch.Tensor): The input video tensor (B, C, T, H, W). For multiview, T = V*T_per_view.
             prompt (str): The text prompt for conditioning.
             num_conditional_frames (int): Number of conditional frames to use.
             negative_prompt (str, optional): Custom negative prompt.
             use_neg_prompt (bool, optional): Whether to include negative prompt embeddings. Defaults to True.
-            camera (CameraConditionInputs | None): Optional typed camera metadata container.
+            camera: (torch.Tensor, optional) Target camera extrinsics and intrinsics for the K output videos, must be provided for camera conditioned model.
             action: (torch.Tensor, optional) Target robot action for the K output videos, must be provided for action conditioned model.
+            view_indices: (torch.Tensor, optional) View index tensor of shape (V*T,) mapping each frame to its view. Required for multiview inference.
+            sample_n_views: (int, optional) Number of views. Required for multiview inference.
+            num_video_frames_per_view: (int, optional) Number of frames per view. Required for multiview inference.
 
         Returns:
             dict: A dictionary containing the prepared data batch, moved to the correct device and dtype.
@@ -406,42 +401,63 @@ class Video2WorldInference:
         data_batch = {
             "dataset_name": "video_data",
             "video": video,
+            "camera": camera,
             "action": action.unsqueeze(0) if action is not None else None,
             "fps": torch.randint(16, 32, (self.batch_size,)).float(),  # Random FPS (might be used by model)
             "padding_mask": torch.zeros(self.batch_size, 1, H, W),  # Padding mask (assumed no padding here)
             "num_conditional_frames": num_conditional_frames,  # Specify number of conditional frames
         }
-        if camera is not None:
-            image_size = camera.image_size
-            if image_size is None:
-                image_size = torch.tensor([H, W, H, W], device=video.device)
-            data_batch.update(
-                {
-                    "intrinsics": camera.intrinsics,
-                    "extrinsics": camera.extrinsics,
-                    "image_size": image_size,
-                }
-            )
+
+        # Add multiview-specific fields
+        if view_indices is not None:
+            data_batch["view_indices"] = view_indices.unsqueeze(0)  # (B, V*T)
+            data_batch["sample_n_views"] = torch.tensor([sample_n_views], dtype=torch.int64)
+            data_batch["num_video_frames_per_view"] = torch.tensor([num_video_frames_per_view], dtype=torch.int64)
+            data_batch["ref_cam_view_idx_sample_position"] = torch.tensor([0], dtype=torch.int64)
+            data_batch["front_cam_view_idx_sample_position"] = torch.tensor([0], dtype=torch.int64)
 
         if use_neg_prompt:
             assert negative_prompt is not None, "Negative prompt is required when use_neg_prompt is True"
 
         # Compute text embeddings
+        is_multiview = view_indices is not None and sample_n_views is not None
         if self.model.text_encoder is not None:
-            data_batch["ai_caption"] = [prompt]
-            data_batch["t5_text_embeddings"] = self.model.text_encoder.compute_text_embeddings_online(
-                data_batch={"ai_caption": [prompt], "images": None},
-                input_caption_key="ai_caption",
-            )
-            if use_neg_prompt:
-                data_batch["neg_t5_text_embeddings"] = self.model.text_encoder.compute_text_embeddings_online(
-                    data_batch={"ai_caption": [negative_prompt], "images": None},
+            if is_multiview:
+                # For multiview: compute embeddings once and repeat for each view
+                single_emb = self.model.text_encoder.compute_text_embeddings_online(
+                    data_batch={"ai_caption": [prompt], "images": None},
                     input_caption_key="ai_caption",
                 )
+                data_batch["t5_text_embeddings"] = single_emb.repeat(1, sample_n_views, 1)
+                if use_neg_prompt:
+                    single_neg_emb = self.model.text_encoder.compute_text_embeddings_online(
+                        data_batch={"ai_caption": [negative_prompt], "images": None},
+                        input_caption_key="ai_caption",
+                    )
+                    data_batch["neg_t5_text_embeddings"] = single_neg_emb.repeat(1, sample_n_views, 1)
+            else:
+                data_batch["ai_caption"] = [prompt]
+                data_batch["t5_text_embeddings"] = self.model.text_encoder.compute_text_embeddings_online(
+                    data_batch={"ai_caption": [prompt], "images": None},
+                    input_caption_key="ai_caption",
+                )
+                if use_neg_prompt:
+                    data_batch["neg_t5_text_embeddings"] = self.model.text_encoder.compute_text_embeddings_online(
+                        data_batch={"ai_caption": [negative_prompt], "images": None},
+                        input_caption_key="ai_caption",
+                    )
         else:
-            data_batch["t5_text_embeddings"] = get_text_embedding(prompt)
+            single_emb = get_text_embedding(prompt)
+            if is_multiview:
+                data_batch["t5_text_embeddings"] = single_emb.repeat(1, sample_n_views, 1)
+            else:
+                data_batch["t5_text_embeddings"] = single_emb
             if use_neg_prompt:
-                data_batch["neg_t5_text_embeddings"] = get_text_embedding(negative_prompt)
+                single_neg_emb = get_text_embedding(negative_prompt)
+                if is_multiview:
+                    data_batch["neg_t5_text_embeddings"] = single_neg_emb.repeat(1, sample_n_views, 1)
+                else:
+                    data_batch["neg_t5_text_embeddings"] = single_neg_emb
 
         # Move tensors to GPU and convert to bfloat16 if they are floating point
         for k, v in data_batch.items():
@@ -462,9 +478,12 @@ class Video2WorldInference:
         resolution: str = "192,320",
         seed: int = 1,
         negative_prompt: str = _DEFAULT_NEGATIVE_PROMPT,
-        camera: CameraConditionInputs | None = None,
+        camera: torch.Tensor | None = None,
         action: torch.Tensor | None = None,
         num_steps: int = 35,
+        view_indices: torch.Tensor | None = None,
+        sample_n_views: int | None = None,
+        num_video_frames_per_view: int | None = None,
     ):
         """
         Generates a video based on an input image or video and text prompt.
@@ -481,7 +500,7 @@ class Video2WorldInference:
             resolution: Target video resolution in "H,W" format. Defaults to "192,320".
             seed: Random seed for reproducibility. Defaults to 1.
             negative_prompt: Custom negative prompt. Defaults to the predefined default negative prompt.
-            camera: CameraConditionInputs containing extrinsics, intrinsics, and optional image size metadata.
+            camera: Target camera extrinsics and intrinsics for the K output videos. Must be provided if model is camera conditioned.
             action: Target robot action for the K output videos. Must be provided if model is action conditioned.
             num_steps: Number of generation steps. Defaults to 35.
             offload_diffusion_model: If True, offload diffusion model to CPU to save GPU memory. Defaults to False.
@@ -550,6 +569,9 @@ class Video2WorldInference:
             num_conditional_frames=num_latent_conditional_frames,
             negative_prompt=negative_prompt,
             use_neg_prompt=True,
+            view_indices=view_indices,
+            sample_n_views=sample_n_views,
+            num_video_frames_per_view=num_video_frames_per_view,
         )
 
         mem_bytes = torch.cuda.memory_allocated(device=torch.device("cuda" if torch.cuda.is_available() else "cpu"))

@@ -23,6 +23,9 @@ from cosmos_predict2._src.predict2.action.networks.action_conditioned_minimal_v1
     ActionChunkConditionedMinimalV1LVGDiT,
     ActionConditionedMinimalV1LVGDiT,
 )
+from cosmos_predict2._src.predict2.action.networks.action_conditioned_multiview_dit import (
+    ActionConditionedMultiViewDiT,
+)
 
 # from cosmos_predict2._src.predict2.networks.minimal_v1_lvg_dit import MinimalV1LVGDiT
 from cosmos_predict2._src.predict2.networks.minimal_v4_dit import SACConfig
@@ -111,6 +114,39 @@ COSMOS_V1_14B_NET_MININET_ACTION_CHUNK.extra_per_block_abs_pos_emb = False
 COSMOS_V1_14B_NET_MININET_ACTION_CHUNK.rope_t_extrapolation_ratio = 1.0
 
 
+# Action-conditioned multiview network (extends MultiViewDiT with action embeddings)
+COSMOS_V1_2B_NET_ACTION_MULTIVIEW: LazyDict = L(ActionConditionedMultiViewDiT)(
+    max_img_h=240,
+    max_img_w=240,
+    max_frames=128,
+    in_channels=16,
+    out_channels=16,
+    patch_spatial=2,
+    patch_temporal=1,
+    model_channels=2048,
+    num_blocks=28,
+    num_heads=16,
+    concat_padding_mask=True,
+    pos_emb_cls="rope3d",
+    pos_emb_learnable=True,
+    pos_emb_interpolation="crop",
+    use_adaln_lora=True,
+    adaln_lora_dim=256,
+    atten_backend="minimal_a2a",
+    extra_per_block_abs_pos_emb=False,
+    rope_h_extrapolation_ratio=1.0,
+    rope_w_extrapolation_ratio=1.0,
+    rope_t_extrapolation_ratio=1.0,
+    sac_config=SACConfig(),
+    # Multiview-specific
+    n_cameras_emb=2,
+    view_condition_dim=6,
+    concat_view_embedding=True,
+    use_wan_fp32_strategy=False,
+    layer_mask=None,
+)
+
+
 def register_net():
     cs = ConfigStore.instance()
     cs.store(group="net", package="model.config.net", name="mini_net", node=mini_net)
@@ -136,4 +172,12 @@ def register_net():
         package="model.config.net",
         name="cosmos_v1_14B_action_chunk_conditioned",
         node=COSMOS_V1_14B_NET_MININET_ACTION_CHUNK,
+    )
+
+    # action-conditioned multiview
+    cs.store(
+        group="net",
+        package="model.config.net",
+        name="cosmos_v1_2B_action_conditioned_multiview",
+        node=COSMOS_V1_2B_NET_ACTION_MULTIVIEW,
     )

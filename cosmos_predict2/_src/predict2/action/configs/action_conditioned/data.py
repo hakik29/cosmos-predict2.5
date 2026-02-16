@@ -21,6 +21,8 @@ from torch.utils.data import DataLoader, DistributedSampler
 
 from cosmos_predict2._src.imaginaire.lazy_config import LazyCall as L
 from cosmos_predict2._src.predict2.action.datasets.dataset_local import Dataset_3D
+from cosmos_predict2._src.predict2.action.datasets.dataset_rlds import Dataset_RLDS
+from cosmos_predict2._src.predict2.action.datasets.dataset_rlds_multiview import Dataset_RLDS_MultiView
 
 try:
     from cosmos_predict2._src.predict2.action.configs.action_conditioned.experiment.gr00t_customized_gr1 import (
@@ -95,6 +97,72 @@ bridge_13frame_480_640_val_dataset = L(Dataset_3D)(
 
 
 # ------------------------------------------------------------
+# RLDS dataset configuration (LeRobot format)
+# ------------------------------------------------------------
+
+rlds_base_path = os.environ.get("RLDS_DATASET_PATH", "datasets/")
+rlds_camera_key = os.environ.get("RLDS_CAMERA_KEY", "observation.image.hand")
+
+rlds_train_dataset = L(Dataset_RLDS)(
+    dataset_path=rlds_base_path,
+    video_size=[480, 640],
+    fps_downsample_ratio=1,
+    num_action_per_chunk=12,
+    camera_key=rlds_camera_key,
+    action_key="action.relative",
+    action_dim=11,
+    mode="train",
+    action_scale=[20.0, 20.0, 20.0, 20.0, 20.0, 1.0, 20.0, 20.0, 20.0, 20.0, 20.0],
+)
+
+rlds_val_dataset = L(Dataset_RLDS)(
+    dataset_path=rlds_base_path,
+    video_size=[480, 640],
+    fps_downsample_ratio=1,
+    num_action_per_chunk=12,
+    camera_key=rlds_camera_key,
+    action_key="action.relative",
+    action_dim=11,
+    mode="val",
+    action_scale=[20.0, 20.0, 20.0, 20.0, 20.0, 1.0, 20.0, 20.0, 20.0, 20.0, 20.0],
+)
+
+
+# ------------------------------------------------------------
+# Multiview RLDS dataset configuration
+# ------------------------------------------------------------
+
+# Parse text-conditioned views from env var (e.g., "0" or "0,1")
+_rlds_text_views_str = os.environ.get("RLDS_MULTIVIEW_TEXT_VIEWS", "0")
+_rlds_text_conditioned_views = [int(v.strip()) for v in _rlds_text_views_str.split(",") if v.strip()]
+
+rlds_multiview_train_dataset = L(Dataset_RLDS_MultiView)(
+    dataset_path=rlds_base_path,
+    video_size=[480, 640],
+    fps_downsample_ratio=1,
+    num_action_per_chunk=12,
+    camera_keys=["observation.image.hand", "observation.image.head"],
+    text_conditioned_views=_rlds_text_conditioned_views,
+    action_key="action.relative",
+    action_dim=11,
+    mode="train",
+    action_scale=[20.0, 20.0, 20.0, 20.0, 20.0, 1.0, 20.0, 20.0, 20.0, 20.0, 20.0],
+)
+
+rlds_multiview_val_dataset = L(Dataset_RLDS_MultiView)(
+    dataset_path=rlds_base_path,
+    video_size=[480, 640],
+    fps_downsample_ratio=1,
+    num_action_per_chunk=12,
+    camera_keys=["observation.image.hand", "observation.image.head"],
+    text_conditioned_views=_rlds_text_conditioned_views,
+    action_key="action.relative",
+    action_dim=11,
+    mode="val",
+    action_scale=[20.0, 20.0, 20.0, 20.0, 20.0, 1.0, 20.0, 20.0, 20.0, 20.0, 20.0],
+)
+
+# ------------------------------------------------------------
 
 
 # create dataloader for each dataset
@@ -153,6 +221,34 @@ bridge_13frame_480_640_val_dataloader = L(DataLoader)(
     drop_last=True,
 )
 
+# RLDS dataloaders
+rlds_train_dataloader = L(DataLoader)(
+    dataset=rlds_train_dataset,
+    sampler=L(get_sampler)(dataset=rlds_train_dataset),
+    batch_size=1,
+    drop_last=True,
+)
+rlds_val_dataloader = L(DataLoader)(
+    dataset=rlds_val_dataset,
+    sampler=L(get_sampler)(dataset=rlds_val_dataset),
+    batch_size=1,
+    drop_last=True,
+)
+
+# Multiview RLDS dataloaders
+rlds_multiview_train_dataloader = L(DataLoader)(
+    dataset=rlds_multiview_train_dataset,
+    sampler=L(get_sampler)(dataset=rlds_multiview_train_dataset),
+    batch_size=1,
+    drop_last=True,
+)
+rlds_multiview_val_dataloader = L(DataLoader)(
+    dataset=rlds_multiview_val_dataset,
+    sampler=L(get_sampler)(dataset=rlds_multiview_val_dataset),
+    batch_size=1,
+    drop_last=True,
+)
+
 
 def register_training_and_val_data():
     cs = ConfigStore.instance()
@@ -197,6 +293,34 @@ def register_training_and_val_data():
         package="dataloader_val",
         name="bridge_13frame_480_640_val",
         node=bridge_13frame_480_640_val_dataloader,
+    )
+
+    # RLDS format dataloaders
+    cs.store(
+        group="data_train",
+        package="dataloader_train",
+        name="rlds_train",
+        node=rlds_train_dataloader,
+    )
+    cs.store(
+        group="data_val",
+        package="dataloader_val",
+        name="rlds_val",
+        node=rlds_val_dataloader,
+    )
+
+    # Multiview RLDS format dataloaders
+    cs.store(
+        group="data_train",
+        package="dataloader_train",
+        name="rlds_multiview_train",
+        node=rlds_multiview_train_dataloader,
+    )
+    cs.store(
+        group="data_val",
+        package="dataloader_val",
+        name="rlds_multiview_val",
+        node=rlds_multiview_val_dataloader,
     )
 
     # Register gr00t_customized_gr1 data
