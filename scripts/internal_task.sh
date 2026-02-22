@@ -16,7 +16,7 @@ export CHECKPOINT_SAVE_ITER=5000
 export WANDB_EXPERIMENT_NAME=image_head_50k
 
 # チェックポイントディレクトリの定義
-CHECKPOINTS_DIR=${IMAGINAIRE_OUTPUT_ROOT}/cosmos_predict2_action_conditioned/cosmos_predict_v2p5/image_head_50k/checkpoints
+CHECKPOINTS_DIR=${IMAGINAIRE_OUTPUT_ROOT}
 
 # ==========================================================
 # 実行フェーズ
@@ -41,7 +41,7 @@ fi
 echo "--- Phase 3: Inference ---"
 python examples/action_conditioned.py \
     -i assets/action_conditioned/rlds/inference_params.json \
-    -o outputs/action_conditioned/hsr/image_head_50k \
+    -o outputs/action_conditioned/hsr/$WANDB_EXPERIMENT_NAME \
     --experiment ac_rlds_rectified_flow_2b \
     --checkpoint-path $LATEST_CHECKPOINT_PATH/model_ema_bf16.pt \
     --evaluate True

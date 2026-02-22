@@ -102,12 +102,13 @@ bridge_13frame_480_640_val_dataset = L(Dataset_3D)(
 
 rlds_base_path = os.environ.get("RLDS_DATASET_PATH", "datasets/")
 rlds_camera_key = os.environ.get("RLDS_CAMERA_KEY", "observation.image.hand")
+rlds_num_action_per_chunk = int(os.environ.get("NUM_ACTION_PER_CHUNK", "12"))
 
 rlds_train_dataset = L(Dataset_RLDS)(
     dataset_path=rlds_base_path,
     video_size=[480, 640],
     fps_downsample_ratio=1,
-    num_action_per_chunk=12,
+    num_action_per_chunk=rlds_num_action_per_chunk,
     camera_key=rlds_camera_key,
     action_key="action.relative",
     action_dim=11,
@@ -119,7 +120,7 @@ rlds_val_dataset = L(Dataset_RLDS)(
     dataset_path=rlds_base_path,
     video_size=[480, 640],
     fps_downsample_ratio=1,
-    num_action_per_chunk=12,
+    num_action_per_chunk=rlds_num_action_per_chunk,
     camera_key=rlds_camera_key,
     action_key="action.relative",
     action_dim=11,
@@ -127,14 +128,29 @@ rlds_val_dataset = L(Dataset_RLDS)(
     action_scale=[20.0, 20.0, 20.0, 20.0, 20.0, 1.0, 20.0, 20.0, 20.0, 20.0, 20.0],
 )
 
-
 # ------------------------------------------------------------
 # Multiview RLDS dataset configuration
 # ------------------------------------------------------------
 
-# Parse text-conditioned views from env var (e.g., "0" or "0,1")
-_rlds_text_views_str = os.environ.get("RLDS_MULTIVIEW_TEXT_VIEWS", "0")
-_rlds_text_conditioned_views = [int(v.strip()) for v in _rlds_text_views_str.split(",") if v.strip()]
+# Determine text-conditioned views from RLDS_MULTIVIEW_TEXT_MODE.
+# Choices:
+#   "hand_only" - only hand camera (view 0) gets text  [default]
+#   "head_only" - only head camera (view 1) gets text
+#   "both"      - both cameras get text
+#   "none"      - neither camera gets text
+_MULTIVIEW_TEXT_MODE_MAP = {
+    "hand_only": [0],
+    "head_only": [1],
+    "both": [0, 1],
+    "none": [],
+}
+_rlds_text_mode = os.environ.get("RLDS_MULTIVIEW_TEXT_MODE", "hand_only")
+if _rlds_text_mode not in _MULTIVIEW_TEXT_MODE_MAP:
+    raise ValueError(
+        f"Invalid RLDS_MULTIVIEW_TEXT_MODE '{_rlds_text_mode}'. "
+        f"Must be one of: {list(_MULTIVIEW_TEXT_MODE_MAP.keys())}"
+    )
+_rlds_text_conditioned_views = _MULTIVIEW_TEXT_MODE_MAP[_rlds_text_mode]
 
 rlds_multiview_train_dataset = L(Dataset_RLDS_MultiView)(
     dataset_path=rlds_base_path,

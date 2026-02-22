@@ -72,6 +72,34 @@ _VIDEO_EXTENSIONS = [".mp4"]
 _DEFAULT_NEGATIVE_PROMPT = "The video captures a series of frames showing ugly scenes, static with no motion, motion blur, over-saturation, shaky footage, low resolution, grainy texture, pixelated images, poorly lit areas, underexposed and overexposed scenes, poor color balance, washed out colors, choppy sequences, jerky movements, low frame rate, artifacting, color banding, unnatural transitions, outdated special effects, fake elements, unconvincing visuals, poorly edited content, jump cuts, visual noise, and flickering. Overall, the video is of poor quality."
 
 
+def _build_multiview_text_emb(
+    single_emb: torch.Tensor,
+    n_views: int,
+    text_conditioned_views: list[int] | None,
+) -> torch.Tensor:
+    """Build a multiview text embedding tensor of shape [B, n_views*T, D].
+
+    Args:
+        single_emb: Text embedding for one view, shape [B, T, D].
+        n_views: Total number of views.
+        text_conditioned_views: View indices that should receive the real text
+            embedding.  ``None`` means all views get the same text (default
+            behaviour).  An empty list means all views receive zero embeddings.
+
+    Returns:
+        Tensor of shape [B, n_views*T, D].
+    """
+    if text_conditioned_views is None:
+        # All views get the same text (legacy / "both" mode)
+        return single_emb.repeat(1, n_views, 1)
+
+    B, T, D = single_emb.shape
+    full_emb = torch.zeros(B, n_views * T, D, dtype=single_emb.dtype, device=single_emb.device)
+    for v in text_conditioned_views:
+        full_emb[:, v * T : (v + 1) * T, :] = single_emb
+    return full_emb
+
+
 def resize_input(video: torch.Tensor, resolution: list[int]):
     r"""
     Resizes and crops the input video tensor while preserving aspect ratio.
@@ -373,6 +401,7 @@ class Video2WorldInference:
         view_indices: torch.Tensor | None = None,
         sample_n_views: int | None = None,
         num_video_frames_per_view: int | None = None,
+        text_conditioned_views: list[int] | None = None,
     ):
         """
         Prepares the input data batch for the diffusion model.
@@ -423,18 +452,25 @@ class Video2WorldInference:
         is_multiview = view_indices is not None and sample_n_views is not None
         if self.model.text_encoder is not None:
             if is_multiview:
-                # For multiview: compute embeddings once and repeat for each view
+                # For multiview: compute embeddings once, then assign per view.
+                # text_conditioned_views=None  → all views get the same text (default)
+                # text_conditioned_views=[0]   → only view 0 gets text, others are zeros
+                # text_conditioned_views=[]    → all views get zero embeddings
                 single_emb = self.model.text_encoder.compute_text_embeddings_online(
                     data_batch={"ai_caption": [prompt], "images": None},
                     input_caption_key="ai_caption",
                 )
-                data_batch["t5_text_embeddings"] = single_emb.repeat(1, sample_n_views, 1)
+                data_batch["t5_text_embeddings"] = _build_multiview_text_emb(
+                    single_emb, sample_n_views, text_conditioned_views
+                )
                 if use_neg_prompt:
                     single_neg_emb = self.model.text_encoder.compute_text_embeddings_online(
                         data_batch={"ai_caption": [negative_prompt], "images": None},
                         input_caption_key="ai_caption",
                     )
-                    data_batch["neg_t5_text_embeddings"] = single_neg_emb.repeat(1, sample_n_views, 1)
+                    data_batch["neg_t5_text_embeddings"] = _build_multiview_text_emb(
+                        single_neg_emb, sample_n_views, text_conditioned_views
+                    )
             else:
                 data_batch["ai_caption"] = [prompt]
                 data_batch["t5_text_embeddings"] = self.model.text_encoder.compute_text_embeddings_online(
@@ -449,13 +485,17 @@ class Video2WorldInference:
         else:
             single_emb = get_text_embedding(prompt)
             if is_multiview:
-                data_batch["t5_text_embeddings"] = single_emb.repeat(1, sample_n_views, 1)
+                data_batch["t5_text_embeddings"] = _build_multiview_text_emb(
+                    single_emb, sample_n_views, text_conditioned_views
+                )
             else:
                 data_batch["t5_text_embeddings"] = single_emb
             if use_neg_prompt:
                 single_neg_emb = get_text_embedding(negative_prompt)
                 if is_multiview:
-                    data_batch["neg_t5_text_embeddings"] = single_neg_emb.repeat(1, sample_n_views, 1)
+                    data_batch["neg_t5_text_embeddings"] = _build_multiview_text_emb(
+                        single_neg_emb, sample_n_views, text_conditioned_views
+                    )
                 else:
                     data_batch["neg_t5_text_embeddings"] = single_neg_emb
 
@@ -484,6 +524,7 @@ class Video2WorldInference:
         view_indices: torch.Tensor | None = None,
         sample_n_views: int | None = None,
         num_video_frames_per_view: int | None = None,
+        text_conditioned_views: list[int] | None = None,
     ):
         """
         Generates a video based on an input image or video and text prompt.
@@ -572,6 +613,7 @@ class Video2WorldInference:
             view_indices=view_indices,
             sample_n_views=sample_n_views,
             num_video_frames_per_view=num_video_frames_per_view,
+            text_conditioned_views=text_conditioned_views,
         )
 
         mem_bytes = torch.cuda.memory_allocated(device=torch.device("cuda" if torch.cuda.is_available() else "cpu"))

@@ -14,8 +14,8 @@ export GR00T_DIR="$CODEBASE_DIR/models/Isaac-GR00T"
 export GR00T_DIR_SIF="/root/workspace/Isaac-GR00T"
 
 # Cosmos
-export COSMOS_DIR="$CODEBASE_DIR/models/cosmos-predict2.5"
-export COSMOS_DIR_SIF="/root/workspace/cosmos-predict2.5"
+export COSMOS_DIR="$CODEBASE_DIR/models/cosmos"
+export COSMOS_DIR_SIF="/root/workspace/cosmos"
 
 # キャッシュ
 export HF_HOME="$CODEBASE_DIR/models/cosmos/cache/hf_cache"

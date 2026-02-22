@@ -46,7 +46,7 @@ singularity exec --fakeroot \
     --bind "$CODEBASE_DIR/singularity/scripts:$OPENPI_DIR_SIF/scripts_launch" \
     --bind /usr/include/python3.10:/usr/include/python3.10 \
     --bind /usr/include/x86_64-linux-gnu/python3.10:/usr/include/x86_64-linux-gnu/python3.10 \
-    --pwd $COSMOS_DIR_SIF \
+    --pwd $COSMOS_DIR_SIF/cosmos-predict2.5 \
     --nv \
     "$CODEBASE_DIR/singularity/sif/cosmos.sif" \
     $COMMAND || {

@@ -20,6 +20,7 @@ Combines MultiViewConditioner (view_indices, ref_cam_position, multiview conditi
 with action conditioning (action tensor passed through to the model).
 """
 
+import os
 from dataclasses import dataclass
 from typing import Dict, Optional
 
@@ -56,6 +57,12 @@ class ActionConditionedMultiViewConditioner(MultiViewConditioner):
         return ActionConditionedMultiViewCondition(**output)
 
 
+# Determine text dropout rate based on RLDS_MULTIVIEW_TEXT_MODE.
+# "none" mode: always drop text (dropout_rate=1.0).
+# All other modes (hand_only, head_only, both): use standard dropout (0.2).
+_text_mode = os.environ.get("RLDS_MULTIVIEW_TEXT_MODE", "none")
+_text_dropout_rate = 1.0 if _text_mode == "none" else 0.2
+
 # Shared config for the conditioner (same as video2world _SHARED_CONFIG)
 _SHARED_CONFIG = dict(
     fps=L(ReMapkey)(
@@ -72,7 +79,7 @@ _SHARED_CONFIG = dict(
     ),
     text=L(TextAttr)(
         input_key=["t5_text_embeddings"],
-        dropout_rate=0.2,
+        dropout_rate=_text_dropout_rate,
         use_empty_string=False,
     ),
     use_video_condition=L(BooleanFlag)(

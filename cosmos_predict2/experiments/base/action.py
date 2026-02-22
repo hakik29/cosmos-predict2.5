@@ -13,11 +13,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os
+
 from hydra.core.config_store import ConfigStore
 
 from cosmos_predict2._src.imaginaire.lazy_config import LazyDict
 from cosmos_predict2._src.imaginaire.utils.checkpoint_db import get_checkpoint_path
 from cosmos_predict2.config import MODEL_CHECKPOINTS, ModelKey
+
+_num_latent_conditional_frames = int(os.environ.get("NUM_LATENT_CONDITIONAL_FRAMES", "1"))
+_num_action_per_chunk = int(os.environ.get("NUM_ACTION_PER_CHUNK", "12"))
 
 # Use the post-trained checkpoint which has the correct experiment reference
 DEFAULT_CHECKPOINT = MODEL_CHECKPOINTS[ModelKey()]  # This uses post_trained=True by default
@@ -206,14 +211,14 @@ ac_rlds_rectified_flow_2b = LazyDict(
         model=dict(
             config=dict(
                 # NOTE: this should be 1 for the action conditioned model
-                min_num_conditional_frames=1,
-                max_num_conditional_frames=1,
+                min_num_conditional_frames=_num_latent_conditional_frames,
+                max_num_conditional_frames=_num_latent_conditional_frames,
                 # overwrite the probs to disable random num of conditional frames
                 conditional_frames_probs=None,
-                state_t=1 + 12 // 4,
+                state_t=_num_latent_conditional_frames + _num_action_per_chunk // 4,
                 net=dict(
                     action_dim=11,  # action.relative dimension (arm 5D + gripper 1D + head 2D + base 3D)
-                    num_action_per_chunk=12,
+                    num_action_per_chunk=_num_action_per_chunk,
                 ),
             ),
         ),

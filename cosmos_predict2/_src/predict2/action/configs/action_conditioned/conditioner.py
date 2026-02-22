@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os
 import random
 from dataclasses import dataclass
 from typing import Dict, Optional
@@ -267,8 +268,36 @@ VideoPredictionConditionerV2: LazyDict = L(Video2WorldConditionerV2)(
     **_SHARED_CONFIG,
 )
 
+# Control text dropout rate via ENABLE_TEXT_CONDITIONING env var.
+# ENABLE_TEXT_CONDITIONING=1 → dropout_rate=0.2 (text used 80% of the time).
+# ENABLE_TEXT_CONDITIONING=0 → dropout_rate=1.0 (text always zeroed, no text conditioning).
+# This mirrors the multiview RLDS_MULTIVIEW_TEXT_MODE approach.
+_enable_text = os.environ.get("ENABLE_TEXT_CONDITIONING", "0") == "1"
+_action_text_dropout_rate = 0.2 if _enable_text else 1.0
+
 ActionConditionedConditionerConfig: LazyDict = L(ActionConditionedConditioner)(
-    **_SHARED_CONFIG,
+    fps=L(ReMapkey)(
+        input_key="fps",
+        output_key="fps",
+        dropout_rate=0.0,
+        dtype=None,
+    ),
+    padding_mask=L(ReMapkey)(
+        input_key="padding_mask",
+        output_key="padding_mask",
+        dropout_rate=0.0,
+        dtype=None,
+    ),
+    text=L(TextAttr)(
+        input_key=["t5_text_embeddings"],
+        dropout_rate=_action_text_dropout_rate,
+        use_empty_string=False,
+    ),
+    use_video_condition=L(BooleanFlag)(
+        input_key="fps",
+        output_key="use_video_condition",
+        dropout_rate=0.2,
+    ),
     action=L(ReMapkey)(
         input_key="action",
         output_key="action",

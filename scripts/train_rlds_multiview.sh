@@ -9,11 +9,12 @@
 # RLDS dataset path (required)
 export RLDS_DATASET_PATH="${RLDS_DATASET_PATH:-datasets/}"
 
-# Per-view text conditioning control:
-#   "0"   = only hand camera gets text (default)
-#   "1"   = only head camera gets text
-#   "0,1" = both cameras get text
-export RLDS_MULTIVIEW_TEXT_VIEWS="${RLDS_MULTIVIEW_TEXT_VIEWS:-0}"
+# Per-view text conditioning mode (choose one):
+#   "hand_only" = only hand camera (view 0) gets text
+#   "head_only" = only head camera (view 1) gets text
+#   "both"      = both cameras get text
+#   "none"      = neither camera gets text (default)
+export RLDS_MULTIVIEW_TEXT_MODE="${RLDS_MULTIVIEW_TEXT_MODE:-none}"
 
 # Checkpoint output directory (default: /tmp/imaginaire4-output)
 export IMAGINAIRE_OUTPUT_ROOT="${IMAGINAIRE_OUTPUT_ROOT:-/tmp/imaginaire4-output}"
@@ -60,7 +61,7 @@ CHECKPOINT_SAVE_ITER="${CHECKPOINT_SAVE_ITER:-2000}"
 
 echo "=== RLDS Multiview Action-Conditioned Training ==="
 echo "  RLDS_DATASET_PATH:           ${RLDS_DATASET_PATH}"
-echo "  RLDS_MULTIVIEW_TEXT_VIEWS:    ${RLDS_MULTIVIEW_TEXT_VIEWS}"
+echo "  RLDS_MULTIVIEW_TEXT_MODE:     ${RLDS_MULTIVIEW_TEXT_MODE}"
 echo "  IMAGINAIRE_OUTPUT_ROOT:      ${IMAGINAIRE_OUTPUT_ROOT}"
 echo "  NPROC_PER_NODE:              ${NPROC_PER_NODE}"
 echo "  MASTER_PORT:                 ${MASTER_PORT}"

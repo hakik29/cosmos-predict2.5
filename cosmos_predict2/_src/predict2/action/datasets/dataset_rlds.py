@@ -214,7 +214,6 @@ class Dataset_RLDS(Dataset):
         val_start_frame_interval: int = 1,
         debug: bool = False,
         normalize: bool = False,
-        load_t5_embeddings: bool = False,
         load_action: bool = True,
         action_scale: Optional[List[float]] = None,
     ):
@@ -232,7 +231,6 @@ class Dataset_RLDS(Dataset):
             val_start_frame_interval: Frame sampling interval for validation
             debug: If True, only loads subset of data
             normalize: Whether to normalize video frames to [-1, 1]
-            load_t5_embeddings: Whether to load T5 embeddings
             load_action: Whether to load actions
             action_scale: Per-dimension scaling factors for actions
         """
@@ -248,7 +246,6 @@ class Dataset_RLDS(Dataset):
         self.action_dim = action_dim
         self.mode = mode
         self.normalize = normalize
-        self.load_t5_embeddings = load_t5_embeddings
         self.load_action = load_action
 
         # Start frame interval depends on mode
@@ -518,14 +515,13 @@ class Dataset_RLDS(Dataset):
             data["annotation_file"] = parquet_path
             data["__key__"] = f"episode_{episode_index:06d}_frame_{frame_ids[0]:06d}"
 
-            # T5 embeddings (placeholder)
-            if self.load_t5_embeddings:
-                # TODO: Load actual T5 embeddings if available
-                data["t5_text_embeddings"] = torch.zeros(512, 1024, dtype=torch.bfloat16).cuda()
-            else:
-                data["t5_text_embeddings"] = torch.zeros(512, 1024, dtype=torch.bfloat16).cuda()
+            # Text caption (from episodes.jsonl "tasks" field)
+            task_str = self._get_task_description(episode_index)
+            data["ai_caption"] = task_str
 
-            data["ai_caption"] = self._get_task_description(episode_index)
+            # T5 text embeddings: zero placeholders (text conditioning is handled
+            # online by cosmos-reason during model.forward()).
+            data["t5_text_embeddings"] = torch.zeros(512, 1024, dtype=torch.bfloat16).cuda()
             data["t5_text_mask"] = torch.ones(512, dtype=torch.int64).cuda()
             data["fps"] = 4
             data["image_size"] = 256 * torch.ones(4).cuda()

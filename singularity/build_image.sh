@@ -29,5 +29,5 @@ if [ -f "sif/hsr_openpi_simplerenv_tmp.sif" ]; then
     echo "SIF file already exists. Skipping build."
 else
     # Build the Singularity image
-    singularity build --fakeroot --force sif/cosmos8.sif cosmos.def || { echo "Error: Singularity build failed"; exit 1; }
+    singularity build --fakeroot --force sif/cosmos.sif cosmos.def || { echo "Error: Singularity build failed"; exit 1; }
 fi

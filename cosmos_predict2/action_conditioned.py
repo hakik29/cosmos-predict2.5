@@ -20,6 +20,7 @@ Action-conditioned video generation inference.
 import json
 import os
 from glob import glob
+from typing import Optional
 
 import mediapy
 import numpy as np
@@ -421,9 +422,13 @@ def _generate_video_from_actions(
         vid_input = (vid_input * 255.0).to(torch.uint8)
         vid_input = vid_input.unsqueeze(0).permute(0, 2, 1, 3, 4)  # (B, C, T, H, W)
 
+        # Resolve text prompt: when enable_text_conditioning=False, use empty string
+        # so that the text embedding is effectively zero (no text conditioning).
+        text_prompt = (inference_args.prompt or "") if inference_args.enable_text_conditioning else ""
+
         # Call generate_vid2world
         video = video2world_cli.generate_vid2world(
-            prompt=inference_args.prompt or "",
+            prompt=text_prompt,
             input_path=vid_input,
             action=torch.from_numpy(actions_chunk).float()
             if isinstance(actions_chunk, np.ndarray)
@@ -789,6 +794,14 @@ def _discover_rlds_multiview_episodes(input_root: str, camera_keys: list[str]) -
     return episodes
 
 
+_MULTIVIEW_TEXT_MODE_MAP: dict[str, Optional[list[int]]] = {
+    "hand_only": [0],
+    "head_only": [1],
+    "both": None,   # None → all views get text (handled in generate_vid2world)
+    "none": [],
+}
+
+
 def _generate_multiview_video_from_actions(
     video2world_cli: Video2WorldInference,
     actions: np.ndarray,
@@ -864,6 +877,11 @@ def _generate_multiview_video_from_actions(
             torch.full((num_frames_per_view,), v, dtype=torch.int64) for v in range(n_views)
         ])  # [V*T]
 
+        # Resolve text_conditioned_views from the text mode setting
+        text_conditioned_views = _MULTIVIEW_TEXT_MODE_MAP.get(
+            inference_args.rlds_multiview_text_mode, []
+        )
+
         # Generate with multiview parameters
         video = video2world_cli.generate_vid2world(
             prompt=inference_args.prompt or "",
@@ -878,6 +896,7 @@ def _generate_multiview_video_from_actions(
             view_indices=view_indices,
             sample_n_views=n_views,
             num_video_frames_per_view=num_frames_per_view,
+            text_conditioned_views=text_conditioned_views,
         )
 
         # Output: [B=1, C, V*T, H, W] float [-1, 1]

@@ -14,7 +14,7 @@
 # limitations under the License.
 
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import List, Literal, Optional, Protocol
 
 import pydantic
 
@@ -126,6 +126,20 @@ class ActionConditionedInferenceArguments(CommonInferenceArguments):
     action_load_fn: str = "cosmos_predict2.action_conditioned.load_default_action_fn"
     """A callable that constructs a function which loads action information for a given data sample (Bridge format only)."""
 
+    # Single-view text conditioning (RLDS format)
+    enable_text_conditioning: bool = False
+    """Whether to use text conditioning for single-view RLDS inference.
+    When True, uses inference_args.prompt as the text condition.
+    When False, passes an empty prompt (text embedding is effectively zero)."""
+
+    # Multiview text conditioning
+    rlds_multiview_text_mode: Literal["hand_only", "head_only", "both", "none"] = "none"
+    """Text conditioning mode for multiview inference.
+    'hand_only': only hand camera (view 0) gets text.
+    'head_only': only head camera (view 1) gets text.
+    'both':      both cameras get text.
+    'none':      neither camera gets text (default)."""
+    
     # Evaluation
     evaluate: bool = False
     """Evaluate generated videos against ground truth (compute PSNR, SSIM, Latent L2 per video, and FID/FVD across all videos)."""

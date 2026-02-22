@@ -20,4 +20,4 @@ mkdir -p logs
 cd /home/group_25b505/group_5/sakai/dev/models/cosmos/cosmos-predict2.5
 
 # 2. コンテナの起動と環境有効化
-bash singularity/start_container.sh bash internal_task.sh
+bash singularity/start_container.sh bash scripts/internal_task.sh
